@@ -1,0 +1,30 @@
+# ── C++ build artifacts ───────────────────────────────────────────────────────
+*.exe
+*.o
+*.obj
+*.out
+*.pdb
+*.ilk
+*.exp
+*.lib
+*.dll
+
+# ── Runtime-generated files ───────────────────────────────────────────────────
+workspace/
+
+# ── Node / Frontend ───────────────────────────────────────────────────────────
+minigit-frontend/node_modules/
+minigit-frontend/dist/
+minigit-frontend/.env
+minigit-frontend/.env.local
+
+# ── IDEs ──────────────────────────────────────────────────────────────────────
+.vscode/
+.idea/
+*.suo
+*.user
+
+# ── OS ────────────────────────────────────────────────────────────────────────
+.DS_Store
+Thumbs.db
+desktop.ini

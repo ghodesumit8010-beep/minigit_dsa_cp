@@ -1,0 +1,73 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500&display=swap');
+
+:root {
+  --bg-page: #F5F3FF;
+  --bg-card: #FFFFFF;
+  --border: #E9E4FD;
+  --text-1: #1E1B4B;
+  --text-2: #6B6B8A;
+  --accent: #7C3AED;
+  --accent-dark: #6D28D9;
+  --accent-light: #EDE9FE;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+
+html, body, #root {
+  height: 100%; margin: 0; padding: 0;
+  background-color: var(--bg-page);
+  color: var(--text-1);
+  font-family: 'Inter', system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track { background: var(--bg-page); }
+::-webkit-scrollbar-thumb { background: #C4B5FD; border-radius: 6px; }
+::-webkit-scrollbar-thumb:hover { background: var(--accent); }
+
+textarea, input, select { font-family: inherit; outline: none; }
+button { cursor: pointer; transition: all 0.18s ease; }
+
+.vis-network canvas { border-radius: 12px; }
+
+@keyframes toastSlide {
+  0%   { transform: translateY(-16px); opacity: 0; }
+  100% { transform: translateY(0);     opacity: 1; }
+}
+.toast-anim { animation: toastSlide 0.28s cubic-bezier(.22,1,.36,1); }
+
+@keyframes fadeIn {
+  from { opacity: 0; transform: translateY(8px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+.animate-fade-in { animation: fadeIn 0.35s ease-out; }
+
+@keyframes slideUp {
+  from { opacity: 0; transform: translateY(20px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+.animate-slide-up { animation: slideUp 0.3s ease-out; }
+
+.gradient-text {
+  background: linear-gradient(135deg, #7C3AED 0%, #4F46E5 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+}
+
+.hero-bg {
+  background: linear-gradient(135deg, #F5F3FF 0%, #EDE9FE 50%, #E0E7FF 100%);
+}
+
+.card-lift {
+  transition: box-shadow 0.2s ease, transform 0.2s ease;
+}
+.card-lift:hover {
+  box-shadow: 0 12px 32px rgba(109,40,217,0.14);
+  transform: translateY(-3px);
+}
