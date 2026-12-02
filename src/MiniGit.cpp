@@ -284,16 +284,30 @@ void MiniGit::deleteWorkspaceFileDisk(const std::string& filename) const {
 
 void MiniGit::syncWorkspaceWithHead() const {
     _mkdir("workspace");
-    removeDirRecursive(workspaceRoot);
     _mkdir(workspaceRoot.c_str());
 
+    const std::unordered_map<std::string, std::string>* headFiles = nullptr;
     auto it = branches.find(currentBranch);
-    if (it == branches.end() || it->second.empty()) return;
-    auto cit = commitMap.find(it->second);
-    if (cit == commitMap.end()) return;
+    if (it != branches.end() && !it->second.empty()) {
+        auto cit = commitMap.find(it->second);
+        if (cit != commitMap.end()) headFiles = &cit->second.fileSnapshots;
+    }
 
-    for (const auto& kv : cit->second.fileSnapshots) {
-        writeWorkspaceFile(kv.first, kv.second);
+    // Preserve all folders; remove only files not present in target HEAD
+    std::vector<std::pair<std::string, std::string>> diskFiles;
+    std::vector<std::string> diskFolders;
+    scanWorkspaceRecursive("", diskFiles, diskFolders);
+
+    for (const auto& df : diskFiles) {
+        if (!headFiles || !headFiles->count(df.first)) {
+            deleteWorkspaceFileDisk(df.first);
+        }
+    }
+
+    if (headFiles) {
+        for (const auto& kv : *headFiles) {
+            writeWorkspaceFile(kv.first, kv.second);
+        }
     }
 }
 
@@ -485,9 +499,49 @@ bool MiniGit::checkoutBranch(const std::string& branchName) {
     std::string newHead = branches[branchName];
     currentBranch = branchName;
 
-    // Preserve uncommitted workspace files when switching to a branch on the same HEAD (e.g. newly created branch)
     if (oldHead != newHead) {
-        syncWorkspaceWithHead();
+        const std::unordered_map<std::string, std::string> emptyMap;
+        const auto& oldFiles = (!oldHead.empty() && commitMap.count(oldHead))
+            ? commitMap.at(oldHead).fileSnapshots : emptyMap;
+        const auto& newFiles = (!newHead.empty() && commitMap.count(newHead))
+            ? commitMap.at(newHead).fileSnapshots : emptyMap;
+
+        std::vector<std::pair<std::string, std::string>> diskFiles;
+        std::vector<std::string> diskFolders;
+        scanWorkspaceRecursive("", diskFiles, diskFolders);
+
+        std::unordered_map<std::string, std::string> diskMap;
+        for (const auto& df : diskFiles) diskMap[df.first] = df.second;
+
+        // Keep all folders & all untracked/uncommitted files common across branches.
+        // Only update/remove files that were cleanly tracked in oldHead.
+        for (const auto& df : diskFiles) {
+            const std::string& path = df.first;
+            const std::string& diskContent = df.second;
+            if (!oldFiles.count(path)) {
+                // Untracked local file: preserve it across branch switches
+                continue;
+            }
+            if (oldFiles.at(path) != diskContent) {
+                // Uncommitted local modification: preserve it
+                continue;
+            }
+            if (newFiles.count(path)) {
+                if (newFiles.at(path) != diskContent) {
+                    writeWorkspaceFile(path, newFiles.at(path));
+                }
+            } else {
+                // File was committed only on oldHead, not in newHead: remove file, keep folder
+                deleteWorkspaceFileDisk(path);
+            }
+        }
+
+        // Materialize files from newHead not currently on disk
+        for (const auto& kv : newFiles) {
+            if (!diskMap.count(kv.first)) {
+                writeWorkspaceFile(kv.first, kv.second);
+            }
+        }
     }
 
     addReflogEntry("checkout: " + branchName, branches[branchName]);
