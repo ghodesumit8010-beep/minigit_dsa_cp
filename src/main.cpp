@@ -786,7 +786,7 @@ int main() {
     });
 
     // ════════════════════════════════════════════════════════════════════════
-    //  GET /api/diff?commitA=xxx&commitB=yyy&filename=...
+    //  GET /api/diff?commitA=xxx&commitB=yyy[&filename=...]
     // ════════════════════════════════════════════════════════════════════════
     svr.Get("/api/diff", [&](const httplib::Request& req, httplib::Response& res) {
         AuthUser user;
@@ -802,17 +802,41 @@ int main() {
             std::string commitB  = req.get_param_value("commitB");
             std::string filename = req.get_param_value("filename");
 
-            if (commitA.empty() || commitB.empty() || filename.empty()) {
-                setCORSAndJSON(res, json{{"success", false}, {"error", "commitA, commitB and filename are required"}}, 400);
+            if (commitA.empty() || commitB.empty()) {
+                setCORSAndJSON(res, json{{"success", false}, {"error", "commitA and commitB are required"}}, 400);
                 return;
             }
 
-            auto diffLines = git->getDiff(commitA, commitB, filename);
-            json lines = json::array();
-            for (const auto& dl : diffLines) {
-                lines.push_back({{"content", dl.content}, {"type", dl.type}});
+            if (!filename.empty()) {
+                auto diffLines = git->getDiff(commitA, commitB, filename);
+                json lines = json::array();
+                for (const auto& dl : diffLines) {
+                    lines.push_back({{"content", dl.content}, {"type", dl.type}});
+                }
+                setCORSAndJSON(res, json{{"lines", lines}});
+                return;
             }
-            setCORSAndJSON(res, json{{"lines", lines}});
+
+            auto summaries = git->getCommitDiffSummary(commitA, commitB);
+            json filesArr = json::array();
+            int totalAdd = 0;
+            int totalDel = 0;
+            for (const auto& s : summaries) {
+                totalAdd += s.additions;
+                totalDel += s.deletions;
+                filesArr.push_back({
+                    {"filename",  s.filename},
+                    {"status",    s.status},
+                    {"additions", s.additions},
+                    {"deletions", s.deletions}
+                });
+            }
+            setCORSAndJSON(res, json{
+                {"files",          filesArr},
+                {"totalFiles",     static_cast<int>(summaries.size())},
+                {"totalAdditions", totalAdd},
+                {"totalDeletions", totalDel}
+            });
         } catch (const std::exception& e) {
             setCORSAndJSON(res, json{{"success", false}, {"error", std::string(e.what())}}, 500);
         }

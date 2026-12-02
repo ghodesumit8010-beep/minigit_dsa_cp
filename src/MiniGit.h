@@ -37,6 +37,13 @@ struct DiffLine {
     std::string type; // "added" | "removed" | "unchanged"
 };
 
+struct FileDiffSummary {
+    std::string filename;
+    std::string status; // "added" | "modified" | "deleted"
+    int additions = 0;
+    int deletions = 0;
+};
+
 struct FileChange {
     std::string filename;
     std::string content;
@@ -125,6 +132,10 @@ public:
     std::vector<DiffLine> getDiff(const std::string& commitA,
                                   const std::string& commitB,
                                   const std::string& filename) const;
+
+    // GitHub-style commit-to-commit file change summary using LCS
+    std::vector<FileDiffSummary> getCommitDiffSummary(const std::string& commitA,
+                                                      const std::string& commitB) const;
 
     // Returns nullptr if not found
     const Commit* getCommit(const std::string& commitId) const;

@@ -12,14 +12,13 @@ const btnPrimary = `flex items-center gap-2 px-6 py-2.5 rounded-xl font-semibold
   disabled:transform-none transition-all`
 
 export default function DiffPage() {
-  const [commits, setCommits]     = useState([])
-  const [commitA, setCommitA]     = useState('')
-  const [commitB, setCommitB]     = useState('')
-  const [filename, setFilename]   = useState('')
-  const [diffLines, setDiffLines] = useState(null)
-  const [loading, setLoading]     = useState(false)
-  const [error, setError]         = useState('')
-  const [initError, setInitError] = useState('')
+  const [commits, setCommits]       = useState([])
+  const [commitA, setCommitA]       = useState('')
+  const [commitB, setCommitB]       = useState('')
+  const [diffSummary, setDiffSummary] = useState(null)
+  const [loading, setLoading]       = useState(false)
+  const [error, setError]           = useState('')
+  const [initError, setInitError]   = useState('')
 
   const load = useCallback(async () => {
     try {
@@ -35,17 +34,12 @@ export default function DiffPage() {
     return () => window.removeEventListener('minigit-updated', h)
   }, [load])
 
-  const filesA = commits.find(c => c.id === commitA)?.files || []
-  const filesB = commits.find(c => c.id === commitB)?.files || []
-  const sharedFiles = [...new Set([...filesA, ...filesB])]
-
   const handleCompare = async () => {
     if (!commitA || !commitB) return setError('Please select both commits.')
-    if (!filename)            return setError('Please select a filename.')
-    setLoading(true); setError(''); setDiffLines(null)
+    setLoading(true); setError(''); setDiffSummary(null)
     try {
-      const data = await getDiff(commitA, commitB, filename)
-      if (data.lines) setDiffLines(data.lines)
+      const data = await getDiff(commitA, commitB)
+      if (Array.isArray(data.files)) setDiffSummary(data)
       else setError(data.error || 'No diff data returned.')
     } catch (e) { setError(e.message) }
     finally { setLoading(false) }
@@ -58,7 +52,7 @@ export default function DiffPage() {
       <div className="mb-8">
         <h1 className="text-2xl font-black text-purple-950 mb-1">Diff Viewer</h1>
         <p className="text-slate-500 text-sm">
-          Compare any two commits file-by-file using the LCS (Longest Common Subsequence) algorithm.
+          Compare any two commits to see which files changed and their line additions and deletions.
         </p>
       </div>
 
@@ -70,16 +64,16 @@ export default function DiffPage() {
 
       {/* Selector card */}
       <div className="bg-white border border-purple-100 rounded-2xl p-6 space-y-5 mb-6 shadow-sm">
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
             <label className="block text-xs font-semibold text-purple-700 mb-1.5 uppercase tracking-widest">
               Commit A (from)
             </label>
             <select id="diff-commit-a" className={selectCls}
-              value={commitA} onChange={e => { setCommitA(e.target.value); setDiffLines(null) }}>
+              value={commitA} onChange={e => { setCommitA(e.target.value); setDiffSummary(null) }}>
               <option value="">— Select commit —</option>
               {commits.map(c => (
-                <option key={c.id} value={c.id}>[{shortId(c.id)}] {c.message.slice(0, 28)}</option>
+                <option key={c.id} value={c.id}>[{shortId(c.id)}] {c.message.slice(0, 32)} ({c.branch})</option>
               ))}
             </select>
           </div>
@@ -89,22 +83,11 @@ export default function DiffPage() {
               Commit B (to)
             </label>
             <select id="diff-commit-b" className={selectCls}
-              value={commitB} onChange={e => { setCommitB(e.target.value); setDiffLines(null) }}>
+              value={commitB} onChange={e => { setCommitB(e.target.value); setDiffSummary(null) }}>
               <option value="">— Select commit —</option>
               {commits.map(c => (
-                <option key={c.id} value={c.id}>[{shortId(c.id)}] {c.message.slice(0, 28)}</option>
+                <option key={c.id} value={c.id}>[{shortId(c.id)}] {c.message.slice(0, 32)} ({c.branch})</option>
               ))}
-            </select>
-          </div>
-
-          <div>
-            <label className="block text-xs font-semibold text-purple-700 mb-1.5 uppercase tracking-widest">
-              File
-            </label>
-            <select id="diff-filename" className={selectCls}
-              value={filename} onChange={e => { setFilename(e.target.value); setDiffLines(null) }}>
-              <option value="">— Select file —</option>
-              {sharedFiles.map(f => <option key={f} value={f}>{f}</option>)}
             </select>
           </div>
         </div>
@@ -114,23 +97,21 @@ export default function DiffPage() {
             <span className="text-purple-600 font-semibold">{shortId(commitA)}</span>
             <span className="text-slate-400">→</span>
             <span className="text-purple-600 font-semibold">{shortId(commitB)}</span>
-            {filename && <>
-              <span className="text-slate-300 mx-1">|</span>
-              <span className="text-blue-600 font-medium">{filename}</span>
-            </>}
           </div>
         )}
 
         <div className="flex items-center gap-4">
           <button id="diff-compare-btn" className={btnPrimary} onClick={handleCompare} disabled={loading}>
             <span>{loading ? '⏳' : '⚡'}</span>
-            {loading ? 'Computing diff…' : 'Compare'}
+            {loading ? 'Comparing commits…' : 'Compare'}
           </button>
-          {diffLines && (
+          {diffSummary && (
             <span className="text-sm text-slate-500 font-mono bg-slate-50 border border-slate-200 rounded-lg px-3 py-1">
-              <span className="text-emerald-600 font-semibold">+{diffLines.filter(l => l.type === 'added').length}</span>
+              <span className="text-purple-700 font-semibold">{diffSummary.totalFiles} files</span>
+              {' · '}
+              <span className="text-emerald-600 font-semibold">+{diffSummary.totalAdditions}</span>
               {' / '}
-              <span className="text-red-500 font-semibold">-{diffLines.filter(l => l.type === 'removed').length}</span>
+              <span className="text-red-500 font-semibold">-{diffSummary.totalDeletions}</span>
             </span>
           )}
         </div>
@@ -142,8 +123,8 @@ export default function DiffPage() {
         )}
       </div>
 
-      {/* Diff output */}
-      <DiffViewer lines={diffLines} />
+      {/* Changed files summary */}
+      <DiffViewer summary={diffSummary} />
 
       {/* Algorithm note */}
       <div className="mt-6 flex items-start gap-3 bg-blue-50 border border-blue-200 rounded-2xl px-5 py-4">
@@ -151,9 +132,9 @@ export default function DiffPage() {
         <div className="text-sm">
           <p className="font-semibold text-blue-700 mb-0.5">LCS Algorithm</p>
           <p className="text-slate-500">
-            Diffs are computed using <span className="text-blue-600 font-medium">Longest Common Subsequence</span> dynamic
-            programming in C++. The DP table is O(m×n) in space and time, where m and n are the line counts
-            of the two file snapshots.
+            Changed files and their <span className="text-emerald-600 font-medium">+additions</span> /{' '}
+            <span className="text-red-500 font-medium">-deletions</span> are computed across all files in both commits
+            using <span className="text-blue-600 font-medium">Longest Common Subsequence</span> dynamic programming in C++.
           </p>
         </div>
       </div>

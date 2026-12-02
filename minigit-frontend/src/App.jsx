@@ -4,7 +4,6 @@ import AuthPage         from './pages/AuthPage.jsx'
 import RepositoriesPage from './pages/RepositoriesPage.jsx'
 import WorkspacePage    from './pages/WorkspacePage.jsx'
 import GraphPage        from './pages/GraphPage.jsx'
-import BranchPage       from './pages/BranchPage.jsx'
 import DiffPage         from './pages/DiffPage.jsx'
 import HistoryPage      from './pages/HistoryPage.jsx'
 import Navbar           from './components/Navbar.jsx'
@@ -80,7 +79,6 @@ function ProtectedLayout() {
           <Route path="/repos"     element={<RepositoriesPage />} />
           <Route path="/workspace" element={<RequireRepo><WorkspacePage /></RequireRepo>} />
           <Route path="/graph"     element={<RequireRepo><GraphPage /></RequireRepo>} />
-          <Route path="/branches"  element={<RequireRepo><BranchPage /></RequireRepo>} />
           <Route path="/diff"      element={<RequireRepo><DiffPage /></RequireRepo>} />
           <Route path="/history"   element={<RequireRepo><HistoryPage /></RequireRepo>} />
           <Route path="*"          element={<Navigate to="/repos" replace />} />

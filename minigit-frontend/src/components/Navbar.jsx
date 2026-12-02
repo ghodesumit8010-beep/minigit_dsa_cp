@@ -6,7 +6,6 @@ import { useAuth } from '../context/AuthContext.jsx'
 const LINKS = [
   { to: '/repos',     label: 'Repos',     icon: '📦' },
   { to: '/graph',     label: 'Graph',     icon: '🔀', needsRepo: true },
-  { to: '/branches',  label: 'Branches',  icon: '🌿', needsRepo: true },
   { to: '/diff',      label: 'Diff',      icon: '⚡', needsRepo: true },
   { to: '/history',   label: 'History',   icon: '📜', needsRepo: true },
 ]

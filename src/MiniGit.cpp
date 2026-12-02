@@ -915,3 +915,45 @@ std::vector<DiffLine> MiniGit::getDiff(const std::string& commitA,
     std::reverse(rev.begin(), rev.end());
     return rev;
 }
+
+std::vector<FileDiffSummary> MiniGit::getCommitDiffSummary(
+    const std::string& commitA,
+    const std::string& commitB) const {
+
+    const std::unordered_map<std::string, std::string> emptySnap;
+    const auto& snapA = (!commitA.empty() && commitMap.count(commitA))
+        ? commitMap.at(commitA).fileSnapshots : emptySnap;
+    const auto& snapB = (!commitB.empty() && commitMap.count(commitB))
+        ? commitMap.at(commitB).fileSnapshots : emptySnap;
+
+    std::unordered_set<std::string> allSet;
+    for (const auto& kv : snapA) allSet.insert(kv.first);
+    for (const auto& kv : snapB) allSet.insert(kv.first);
+
+    std::vector<std::string> allFiles(allSet.begin(), allSet.end());
+    std::sort(allFiles.begin(), allFiles.end());
+
+    std::vector<FileDiffSummary> summaries;
+    for (const auto& path : allFiles) {
+        bool inA = snapA.count(path) > 0;
+        bool inB = snapB.count(path) > 0;
+        const std::string contentA = inA ? snapA.at(path) : "";
+        const std::string contentB = inB ? snapB.at(path) : "";
+
+        if (inA && inB && contentA == contentB) continue;
+
+        FileDiffSummary item;
+        item.filename = path;
+        if (!inA && inB) item.status = "added";
+        else if (inA && !inB) item.status = "deleted";
+        else item.status = "modified";
+
+        auto diffLines = getDiff(commitA, commitB, path);
+        for (const auto& dl : diffLines) {
+            if (dl.type == "added") ++item.additions;
+            else if (dl.type == "removed") ++item.deletions;
+        }
+        summaries.push_back(std::move(item));
+    }
+    return summaries;
+}

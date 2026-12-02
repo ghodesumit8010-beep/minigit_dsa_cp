@@ -1,84 +1,133 @@
-export default function DiffViewer({ lines }) {
-  if (!lines || lines.length === 0) {
+function DiffBar({ additions = 0, deletions = 0 }) {
+  const total = additions + deletions
+  const slots = 5
+  if (total === 0) {
     return (
-      <div className="flex items-center justify-center h-40 rounded-2xl border border-purple-100 bg-purple-50/40 text-slate-400 text-sm">
-        No diff to display. Select two commits and a file, then click Compare.
+      <div className="flex items-center gap-0.5" title="0 changed lines">
+        {Array.from({ length: slots }, (_, i) => (
+          <span key={i} className="w-2 h-2 rounded-[2px] bg-slate-200 inline-block" />
+        ))}
       </div>
     )
   }
 
-  const bgFor = (type) => {
-    if (type === 'added')   return 'bg-emerald-50 border-l-2 border-emerald-400'
-    if (type === 'removed') return 'bg-red-50 border-l-2 border-red-400'
-    return 'border-l-2 border-transparent'
-  }
-
-  const colorFor = (type) => {
-    if (type === 'added')   return 'text-emerald-800'
-    if (type === 'removed') return 'text-red-700 line-through opacity-70'
-    return 'text-slate-700'
-  }
-
-  const prefixFor = (type) => {
-    if (type === 'added')   return '+'
-    if (type === 'removed') return '−'
-    return ' '
-  }
-
-  const prefixColorFor = (type) => {
-    if (type === 'added')   return 'text-emerald-500 font-bold select-none'
-    if (type === 'removed') return 'text-red-500 font-bold select-none'
-    return 'text-slate-300 select-none'
-  }
-
-  let lineNumA = 0, lineNumB = 0
+  const greenCount = Math.round((additions / total) * slots)
+  const redCount = deletions > 0 ? Math.max(1, slots - greenCount) : 0
+  const adjustedGreen = greenCount + redCount > slots ? slots - redCount : greenCount
+  const neutralCount = Math.max(0, slots - adjustedGreen - redCount)
 
   return (
-    <div className="rounded-2xl border border-purple-100 overflow-hidden font-mono text-sm shadow-sm">
-      {/* Header */}
-      <div className="flex items-center gap-5 px-4 py-2.5 bg-purple-50 border-b border-purple-100 text-xs text-slate-500">
-        <span className="flex items-center gap-1.5">
-          <span className="w-2.5 h-2.5 rounded-sm bg-red-400 inline-block" /> Removed
+    <div className="flex items-center gap-0.5" title={`+${additions} / -${deletions}`}>
+      {Array.from({ length: adjustedGreen }, (_, i) => (
+        <span key={`g-${i}`} className="w-2 h-2 rounded-[2px] bg-emerald-500 inline-block" />
+      ))}
+      {Array.from({ length: redCount }, (_, i) => (
+        <span key={`r-${i}`} className="w-2 h-2 rounded-[2px] bg-red-500 inline-block" />
+      ))}
+      {Array.from({ length: neutralCount }, (_, i) => (
+        <span key={`n-${i}`} className="w-2 h-2 rounded-[2px] bg-slate-200 inline-block" />
+      ))}
+    </div>
+  )
+}
+
+function StatusBadge({ status }) {
+  if (status === 'added') {
+    return (
+      <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 border border-emerald-200">
+        Added
+      </span>
+    )
+  }
+  if (status === 'deleted') {
+    return (
+      <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-red-100 text-red-700 border border-red-200">
+        Deleted
+      </span>
+    )
+  }
+  return (
+    <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-amber-100 text-amber-700 border border-amber-200">
+      Modified
+    </span>
+  )
+}
+
+export default function DiffViewer({ summary }) {
+  if (!summary) {
+    return (
+      <div className="flex items-center justify-center h-40 rounded-2xl border border-purple-100 bg-purple-50/40 text-slate-400 text-sm">
+        Select Commit A and Commit B, then click Compare to see changed files.
+      </div>
+    )
+  }
+
+  const files = summary.files || []
+  const totalFiles = summary.totalFiles ?? files.length
+  const totalAdditions = summary.totalAdditions ?? 0
+  const totalDeletions = summary.totalDeletions ?? 0
+
+  if (files.length === 0) {
+    return (
+      <div className="flex items-center justify-center h-40 rounded-2xl border border-purple-100 bg-white text-slate-500 text-sm shadow-sm">
+        No file differences between Commit A and Commit B.
+      </div>
+    )
+  }
+
+  return (
+    <div className="rounded-2xl border border-purple-100 overflow-hidden bg-white shadow-sm">
+      {/* GitHub-style Summary Header */}
+      <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 bg-purple-50/70 border-b border-purple-100 text-xs sm:text-sm">
+        <span className="text-slate-700 font-medium">
+          Showing{' '}
+          <span className="font-bold text-purple-950">
+            {totalFiles} changed {totalFiles === 1 ? 'file' : 'files'}
+          </span>{' '}
+          with{' '}
+          <span className="font-bold text-emerald-700">
+            {totalAdditions} {totalAdditions === 1 ? 'addition' : 'additions'}
+          </span>{' '}
+          and{' '}
+          <span className="font-bold text-red-600">
+            {totalDeletions} {totalDeletions === 1 ? 'deletion' : 'deletions'}
+          </span>
         </span>
-        <span className="flex items-center gap-1.5">
-          <span className="w-2.5 h-2.5 rounded-sm bg-emerald-400 inline-block" /> Added
-        </span>
-        <span className="flex items-center gap-1.5">
-          <span className="w-2.5 h-2.5 rounded-sm bg-slate-200 inline-block" /> Unchanged
-        </span>
-        <span className="ml-auto text-slate-400">{lines.length} lines</span>
+        <div className="flex items-center gap-2 font-mono text-xs">
+          <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700 font-bold">
+            +{totalAdditions}
+          </span>
+          <span className="px-2.5 py-0.5 rounded-full bg-red-100 text-red-700 font-bold">
+            -{totalDeletions}
+          </span>
+        </div>
       </div>
 
-      {/* Diff lines */}
-      <div className="divide-y divide-purple-50 overflow-x-auto max-h-[600px] overflow-y-auto bg-white">
-        {lines.map((line, idx) => {
-          if (line.type !== 'added')   lineNumA++
-          if (line.type !== 'removed') lineNumB++
-          const dispA = line.type !== 'added'   ? String(lineNumA).padStart(4, ' ') : '    '
-          const dispB = line.type !== 'removed' ? String(lineNumB).padStart(4, ' ') : '    '
-
-          return (
-            <div key={idx} className={`flex items-start min-w-0 ${bgFor(line.type)}`}>
-              {/* Line numbers */}
-              <span className="shrink-0 text-slate-300 text-xs px-2 py-1.5 select-none w-10 text-right bg-slate-50/80">
-                {dispA}
-              </span>
-              <span className="shrink-0 text-slate-300 text-xs px-2 py-1.5 select-none w-10 text-right bg-slate-50/50">
-                {dispB}
-              </span>
-
-              {/* Prefix */}
-              <span className={`shrink-0 px-2 py-1.5 text-xs ${prefixColorFor(line.type)}`}>
-                {prefixFor(line.type)}
-              </span>
-
-              {/* Content */}
-              <span className={`flex-1 px-2 py-1.5 whitespace-pre break-all ${colorFor(line.type)}`}>
-                {line.content || ' '}
+      {/* Changed Files List */}
+      <div className="divide-y divide-purple-50">
+        {files.map((file) => (
+          <div
+            key={file.filename}
+            className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 px-5 py-3.5 hover:bg-purple-50/30 transition-colors"
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <StatusBadge status={file.status} />
+              <span className="font-mono text-xs sm:text-sm text-slate-800 truncate">
+                {file.filename}
               </span>
             </div>
-          )
-        })}
+
+            <div className="flex items-center gap-3 shrink-0 ml-auto">
+              <span className="font-mono text-xs font-bold text-emerald-600">
+                +{file.additions}
+              </span>
+              <span className="font-mono text-xs font-bold text-red-500">
+                -{file.deletions}
+              </span>
+              <DiffBar additions={file.additions} deletions={file.deletions} />
+            </div>
+          </div>
+        ))}
       </div>
     </div>
   )

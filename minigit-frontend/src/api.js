@@ -156,10 +156,11 @@ export const postTag = (action, tagName, commitId = "") =>
   });
 
 // ─── Diff ─────────────────────────────────────────────────────────────────────
-export const getDiff = (commitA, commitB, filename) =>
-  apiFetch(
-    `${BASE}/api/diff?commitA=${encodeURIComponent(commitA)}&commitB=${encodeURIComponent(commitB)}&filename=${encodeURIComponent(filename)}`
-  );
+export const getDiff = (commitA, commitB, filename = "") => {
+  const qs = `commitA=${encodeURIComponent(commitA)}&commitB=${encodeURIComponent(commitB)}` +
+    (filename ? `&filename=${encodeURIComponent(filename)}` : "");
+  return apiFetch(`${BASE}/api/diff?${qs}`);
+};
 
 // ─── Reflog ───────────────────────────────────────────────────────────────────
 export const getReflog = () =>
