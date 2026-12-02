@@ -1,5 +1,5 @@
 import { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react'
-import { supabase } from '../supabase.js'
+import { supabase, touchSessionActivity, isSessionExpiredByIdle, clearTabAuthStorage } from '../supabase.js'
 import { getMe, getRepos, postSignup, createRepo as apiCreateRepo, deleteRepo as apiDeleteRepo, setActiveRepoId as syncApiRepoId } from '../api.js'
 
 const AuthContext = createContext(null)
@@ -57,13 +57,34 @@ export function AuthProvider({ children }) {
     }
   }, [])
 
+  const signOut = useCallback(async () => {
+    loadedUserIdRef.current = ''
+    clearTabAuthStorage()
+    try {
+      await supabase.auth.signOut({ scope: 'local' })
+    } catch {
+      // ignore
+    }
+    setSession(null)
+    setProfile(null)
+    setRepos([])
+    setActiveRepoIdState('')
+    syncApiRepoId('')
+  }, [])
+
   useEffect(() => {
     let mounted = true
     supabase.auth.getSession().then(async ({ data }) => {
       if (!mounted) return
       const sess = data?.session || null
+      if (sess && isSessionExpiredByIdle()) {
+        await signOut()
+        if (mounted) setAuthLoading(false)
+        return
+      }
       setSession(sess)
       if (sess?.user?.id) {
+        touchSessionActivity()
         loadedUserIdRef.current = sess.user.id
         await loadUserAndRepos(sess)
       }
@@ -78,6 +99,7 @@ export function AuthProvider({ children }) {
       }
       setSession(nextSession)
       if (nextSession?.user?.id) {
+        touchSessionActivity()
         if (loadedUserIdRef.current !== nextSession.user.id) {
           loadedUserIdRef.current = nextSession.user.id
           loadUserAndRepos(nextSession)
@@ -95,7 +117,49 @@ export function AuthProvider({ children }) {
       mounted = false
       listener?.subscription?.unsubscribe()
     }
-  }, [loadUserAndRepos])
+  }, [loadUserAndRepos, signOut])
+
+  // Enforce strict idle timeout even across sleep / backgrounded tabs / restored tabs
+  useEffect(() => {
+    if (!session?.user) return
+
+    let lastTouch = 0
+    const handleActivity = () => {
+      const now = Date.now()
+      if (now - lastTouch > 10000) {
+        lastTouch = now
+        touchSessionActivity()
+      }
+    }
+
+    const checkExpiry = () => {
+      if (isSessionExpiredByIdle()) {
+        signOut()
+      }
+    }
+
+    const handleVisibilityOrFocus = () => {
+      if (document.visibilityState === 'hidden') return
+      if (isSessionExpiredByIdle()) {
+        signOut()
+      } else {
+        handleActivity()
+      }
+    }
+
+    const events = ['mousedown', 'keydown', 'scroll', 'touchstart']
+    events.forEach((ev) => window.addEventListener(ev, handleActivity, { passive: true }))
+    window.addEventListener('focus', handleVisibilityOrFocus)
+    document.addEventListener('visibilitychange', handleVisibilityOrFocus)
+    const timer = window.setInterval(checkExpiry, 15000)
+
+    return () => {
+      events.forEach((ev) => window.removeEventListener(ev, handleActivity))
+      window.removeEventListener('focus', handleVisibilityOrFocus)
+      document.removeEventListener('visibilitychange', handleVisibilityOrFocus)
+      window.clearInterval(timer)
+    }
+  }, [session?.user, signOut])
 
   const signUp = async ({ username, email, password }) => {
     await postSignup(username, email, password)
@@ -104,6 +168,7 @@ export function AuthProvider({ children }) {
       password,
     })
     if (error) throw error
+    touchSessionActivity()
     return data
   }
 
@@ -113,17 +178,8 @@ export function AuthProvider({ children }) {
       password,
     })
     if (error) throw error
+    touchSessionActivity()
     return data
-  }
-
-  const signOut = async () => {
-    loadedUserIdRef.current = ''
-    await supabase.auth.signOut()
-    setSession(null)
-    setProfile(null)
-    setRepos([])
-    setActiveRepoIdState('')
-    syncApiRepoId('')
   }
 
   const refreshRepos = useCallback(async () => {

@@ -1,4 +1,4 @@
-import { supabase } from './supabase.js'
+import { supabase, isSessionExpiredByIdle, touchSessionActivity, clearTabAuthStorage } from './supabase.js'
 
 const BASE = "http://localhost:8080";
 
@@ -14,8 +14,17 @@ export function getActiveRepoId() {
 
 // ─── Generic fetch wrapper (attaches Supabase JWT + X-Repo-Id) ────────────────
 async function apiFetch(url, options = {}, { requireRepo = true } = {}) {
+  if (isSessionExpiredByIdle()) {
+    clearTabAuthStorage();
+    await supabase.auth.signOut({ scope: 'local' });
+    throw new Error('Session expired due to inactivity. Please sign in again.');
+  }
+
   const { data } = await supabase.auth.getSession();
   const token = data?.session?.access_token || "";
+  if (token) {
+    touchSessionActivity();
+  }
 
   const headers = {
     ...(options.headers || {}),
