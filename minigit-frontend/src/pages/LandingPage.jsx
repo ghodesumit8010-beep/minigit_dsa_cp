@@ -1,9 +1,10 @@
 import { useNavigate } from 'react-router-dom'
-import { useState } from 'react'
+import { useAuth } from '../context/AuthContext.jsx'
 
 // ── Inline navbar for landing page ────────────────────────────────────────────
 function LandingNav() {
   const navigate = useNavigate()
+  const { user, profile } = useAuth()
   const scroll = (id) => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' })
   return (
     <nav className="fixed top-0 left-0 right-0 z-50 bg-white/80 backdrop-blur-md border-b border-purple-100">
@@ -20,10 +21,23 @@ function LandingNav() {
             </button>
           ))}
         </div>
-        <button onClick={() => navigate('/workspace')}
-          className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-gradient-to-r from-purple-600 to-indigo-600 text-white font-semibold text-sm shadow-lg shadow-purple-200 hover:shadow-purple-300 hover:-translate-y-0.5 transition-all">
-          Get Started →
-        </button>
+        {user ? (
+          <button onClick={() => navigate('/repos')}
+            className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-gradient-to-r from-purple-600 to-indigo-600 text-white font-semibold text-sm shadow-lg shadow-purple-200 hover:shadow-purple-300 hover:-translate-y-0.5 transition-all">
+            Open Studio ({profile?.username || 'user'}) →
+          </button>
+        ) : (
+          <div className="flex items-center gap-2.5">
+            <button onClick={() => navigate('/auth?mode=signin')}
+              className="px-4 py-2 rounded-xl bg-white text-purple-700 border border-purple-200 font-semibold text-sm hover:border-purple-400 hover:bg-purple-50 transition-all">
+              Sign In
+            </button>
+            <button onClick={() => navigate('/auth?mode=signup')}
+              className="px-5 py-2 rounded-xl bg-gradient-to-r from-purple-600 to-indigo-600 text-white font-semibold text-sm shadow-lg shadow-purple-200 hover:shadow-purple-300 hover:-translate-y-0.5 transition-all">
+              Sign Up →
+            </button>
+          </div>
+        )}
       </div>
     </nav>
   )
@@ -98,6 +112,7 @@ const HOW_STEPS = [
 
 export default function LandingPage() {
   const navigate = useNavigate()
+  const { user } = useAuth()
 
   return (
     <div className="min-h-screen bg-white">
@@ -117,10 +132,23 @@ export default function LandingPage() {
             MiniGit Studio is an interactive, visual implementation of version control internals — built with a real C++ backend using DAGs, BFS, LCS DP, and Hash Maps.
           </p>
           <div className="flex flex-wrap items-center justify-center gap-4">
-            <button onClick={() => navigate('/workspace')}
-              className="flex items-center gap-2.5 px-8 py-4 rounded-2xl bg-gradient-to-r from-purple-600 to-indigo-600 text-white font-bold text-base shadow-xl shadow-purple-200 hover:shadow-purple-300 hover:-translate-y-1 transition-all">
-              🚀 Launch Studio
-            </button>
+            {user ? (
+              <button onClick={() => navigate('/repos')}
+                className="flex items-center gap-2.5 px-8 py-4 rounded-2xl bg-gradient-to-r from-purple-600 to-indigo-600 text-white font-bold text-base shadow-xl shadow-purple-200 hover:shadow-purple-300 hover:-translate-y-1 transition-all">
+                🚀 Launch Studio
+              </button>
+            ) : (
+              <>
+                <button onClick={() => navigate('/auth?mode=signup')}
+                  className="flex items-center gap-2.5 px-8 py-4 rounded-2xl bg-gradient-to-r from-purple-600 to-indigo-600 text-white font-bold text-base shadow-xl shadow-purple-200 hover:shadow-purple-300 hover:-translate-y-1 transition-all">
+                  🚀 Sign Up Free
+                </button>
+                <button onClick={() => navigate('/auth?mode=signin')}
+                  className="flex items-center gap-2 px-8 py-4 rounded-2xl bg-white text-purple-700 font-semibold text-base border border-purple-200 shadow-sm hover:border-purple-400 hover:-translate-y-0.5 transition-all">
+                  Sign In →
+                </button>
+              </>
+            )}
             <button onClick={() => document.getElementById('ds')?.scrollIntoView({ behavior: 'smooth' })}
               className="flex items-center gap-2 px-8 py-4 rounded-2xl bg-white text-purple-700 font-semibold text-base border border-purple-200 shadow-sm hover:border-purple-400 hover:-translate-y-0.5 transition-all">
               View Data Structures ↓
@@ -213,10 +241,23 @@ export default function LandingPage() {
         <div className="max-w-2xl mx-auto">
           <h2 className="text-4xl font-black text-purple-950 mb-4">Ready to explore?</h2>
           <p className="text-slate-600 mb-8">Launch the studio and start committing, branching, and merging with real C++ algorithms running behind the scenes.</p>
-          <button onClick={() => navigate('/workspace')}
-            className="inline-flex items-center gap-2.5 px-10 py-4 rounded-2xl bg-gradient-to-r from-purple-600 to-indigo-600 text-white font-bold text-base shadow-xl shadow-purple-200 hover:shadow-purple-300 hover:-translate-y-1 transition-all">
-            🚀 Get Started Free
-          </button>
+          {user ? (
+            <button onClick={() => navigate('/repos')}
+              className="inline-flex items-center gap-2.5 px-10 py-4 rounded-2xl bg-gradient-to-r from-purple-600 to-indigo-600 text-white font-bold text-base shadow-xl shadow-purple-200 hover:shadow-purple-300 hover:-translate-y-1 transition-all">
+              🚀 Open Studio
+            </button>
+          ) : (
+            <div className="flex flex-wrap items-center justify-center gap-4">
+              <button onClick={() => navigate('/auth?mode=signup')}
+                className="inline-flex items-center gap-2.5 px-10 py-4 rounded-2xl bg-gradient-to-r from-purple-600 to-indigo-600 text-white font-bold text-base shadow-xl shadow-purple-200 hover:shadow-purple-300 hover:-translate-y-1 transition-all">
+                🚀 Create Account
+              </button>
+              <button onClick={() => navigate('/auth?mode=signin')}
+                className="inline-flex items-center gap-2 px-8 py-4 rounded-2xl bg-white text-purple-700 font-semibold text-base border border-purple-200 shadow-sm hover:border-purple-400 hover:-translate-y-0.5 transition-all">
+                Sign In →
+              </button>
+            </div>
+          )}
         </div>
       </section>
 

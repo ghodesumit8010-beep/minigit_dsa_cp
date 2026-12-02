@@ -7,9 +7,24 @@ const BRANCH_COLORS = [
   '#ec4899', '#06b6d4', '#f97316', '#84cc16',
 ]
 
-function getBranchColor(branchName, branchList) {
-  const idx = branchList.indexOf(branchName)
-  return BRANCH_COLORS[Math.max(0, idx) % BRANCH_COLORS.length]
+// Opaque pastel fills so vis-network edges drawn to node centers never bleed through boxes
+const BRANCH_TINTS = [
+  '#EDE9FE', '#DBEAFE', '#D1FAE5', '#FEF3C7',
+  '#FCE7F3', '#CFFAFE', '#FFEDD5', '#ECFCCB',
+]
+
+const BRANCH_TINTS_SOFT = [
+  '#F5F3FF', '#EFF6FF', '#ECFDF5', '#FFFBEB',
+  '#FDF2F8', '#ECFEFF', '#FFF7ED', '#F7FEE7',
+]
+
+function getBranchStyle(branchName, branchList) {
+  const idx = Math.max(0, branchList.indexOf(branchName)) % BRANCH_COLORS.length
+  return {
+    color: BRANCH_COLORS[idx],
+    tint: BRANCH_TINTS[idx],
+    soft: BRANCH_TINTS_SOFT[idx],
+  }
 }
 
 export default function CommitGraph({
@@ -50,7 +65,7 @@ export default function CommitGraph({
 
     // ── Build nodes ──────────────────────────────────────────────────────────
     const nodeList = commits.map((c) => {
-      const branchColor = getBranchColor(c.branch, branches)
+      const { color: branchColor, tint: branchTint, soft: branchSoft } = getBranchStyle(c.branch, branches)
       const commitTags  = tagsByCommit[c.id]  || []
       const headsHere   = headBranches[c.id]  || []
       const isCurrentHead = headsHere.includes(currentBranch)
@@ -87,52 +102,54 @@ export default function CommitGraph({
 
       const label = `${shortId}\n${shortMsg}${headLabel}${fileLabel}${tagLabel}${undoneLabel}`
 
-      // ── Color + style ──────────────────────────────────────────────────────
-      let bgColor, borderColor, borderWidth, shadow, fontColor, dashStyle
+      // ── Color + style (100% opaque backgrounds so edges never bleed through) ─
+      let bgColor, hoverBg, borderColor, borderWidth, shadow, fontColor, dashStyle
 
       if (filterDimmed) {
-        bgColor = '#F1F5F9'; borderColor = '#CBD5E1'; borderWidth = 1
+        bgColor = '#F8FAFC'; hoverBg = '#F1F5F9'; borderColor = '#CBD5E1'; borderWidth = 1
         shadow = false; fontColor = '#94A3B8'; dashStyle = false
 
       } else if (isUndone) {
         // ★ UNDONE: red dim with dashed border
-        bgColor = '#FEF2F2'; borderColor = '#EF4444'; borderWidth = 2
+        bgColor = '#FEF2F2'; hoverBg = '#FEE2E2'; borderColor = '#EF4444'; borderWidth = 2
         shadow = { enabled: true, color: '#EF444444', size: 8, x: 0, y: 0 }
         fontColor = '#94A3B8'; dashStyle = true
 
       } else if (isCurrentHead) {
-        // ★ Current branch HEAD — glowing purple
-        bgColor = branchColor + '22'; borderColor = branchColor; borderWidth = 4
-        shadow = { enabled: true, color: branchColor + 'aa', size: 18, x: 0, y: 0 }
+        // ★ Current branch HEAD — glowing opaque tint
+        bgColor = branchTint; hoverBg = branchTint; borderColor = branchColor; borderWidth = 3.5
+        shadow = { enabled: true, color: branchColor + '88', size: 16, x: 0, y: 0 }
         fontColor = '#1E1B4B'; dashStyle = false
 
       } else if (isAnyHead) {
-        bgColor = branchColor + '18'; borderColor = branchColor; borderWidth = 3
-        shadow = { enabled: true, color: branchColor + '55', size: 10, x: 0, y: 0 }
+        bgColor = branchSoft; hoverBg = branchTint; borderColor = branchColor; borderWidth = 2.5
+        shadow = { enabled: true, color: branchColor + '44', size: 10, x: 0, y: 0 }
         fontColor = '#1E1B4B'; dashStyle = false
 
       } else {
-        // Normal ancestor commit
-        bgColor = '#F5F3FF'; borderColor = branchColor + 'aa'; borderWidth = 2
-        shadow = false; fontColor = '#374151'; dashStyle = false
+        // Normal ancestor commit (solid opaque white/soft tint)
+        bgColor = '#FFFFFF'; hoverBg = branchSoft; borderColor = branchColor; borderWidth = 1.5
+        shadow = { enabled: true, color: 'rgba(109,40,217,0.08)', size: 6, x: 0, y: 2 }
+        fontColor = '#334155'; dashStyle = false
       }
 
       return {
         id: c.id,
         label,
-        title: `<b>${c.id}</b><br/>${c.message}<br/><i>${c.timestamp}</i><br/>Branch: ${c.branch}${isUndone ? '<br/><b style="color:#dc2626">UNDONE — HEAD moved back</b>' : ''}${headsHere.length ? '<br/><b>HEAD of: ' + headsHere.join(', ') + '</b>' : ''}`,
+        title: `${c.id}\n${c.message}\n${c.timestamp}\nBranch: ${c.branch}${isUndone ? '\nUNDONE — HEAD moved back' : ''}${headsHere.length ? '\nHEAD of: ' + headsHere.join(', ') : ''}`,
         color: {
           background: bgColor,
           border:     borderColor,
-          highlight:  { background: branchColor + '66', border: branchColor },
-          hover:      { background: isUndone ? '#3a1010' : branchColor + '44', border: borderColor },
+          highlight:  { background: branchTint, border: branchColor },
+          hover:      { background: hoverBg, border: borderColor },
         },
-        font: { color: fontColor, size: 12, face: 'JetBrains Mono, monospace', multi: true },
+        font: { color: fontColor, size: 12, face: 'JetBrains Mono, monospace', multi: false, align: 'center' },
         borderWidth,
-        borderWidthSelected: borderWidth + 2,
+        borderWidthSelected: borderWidth + 1.5,
         borderDashes: dashStyle ? [6, 3] : false,
         shape:  'box',
-        margin: { top: 10, right: 14, bottom: 10, left: 14 },
+        shapeProperties: { borderRadius: 10 },
+        margin: { top: 10, right: 16, bottom: 10, left: 16 },
         shadow,
       }
     })
@@ -141,10 +158,10 @@ export default function CommitGraph({
       id:    `e-${i}`,
       from:  e.from,
       to:    e.to,
-      arrows: { to: { enabled: true, scaleFactor: 0.8, type: 'arrow' } },
-      color:  { color: '#3a3d50', highlight: '#7c3aed', hover: '#a78bfa' },
+      arrows: { to: { enabled: true, scaleFactor: 0.85, type: 'arrow' } },
+      color:  { color: '#64748B', highlight: '#7c3aed', hover: '#7c3aed' },
       width:  2,
-      smooth: { type: 'cubicBezier', forceDirection: 'vertical', roundness: 0.5 },
+      smooth: { enabled: true, type: 'cubicBezier', forceDirection: 'vertical', roundness: 0.35 },
     }))
 
     const nodes   = new DataSet(nodeList)
@@ -154,7 +171,7 @@ export default function CommitGraph({
       layout: {
         hierarchical: {
           enabled: true, direction: 'UD', sortMethod: 'directed',
-          levelSeparation: 120, nodeSpacing: 200, treeSpacing: 240,
+          levelSeparation: 165, nodeSpacing: 230, treeSpacing: 260,
           blockShifting: true, edgeMinimization: true, parentCentralization: true,
         },
       },

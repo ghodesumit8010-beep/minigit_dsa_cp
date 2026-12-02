@@ -1,6 +1,7 @@
 #pragma once
 
 #define _WIN32_WINNT 0x0A00
+#include <cstdint>
 #include <string>
 #include <vector>
 #include <unordered_map>
@@ -15,6 +16,7 @@ struct Commit {
     std::string message;
     std::string timestamp;
     std::string branch;
+    uint64_t    seq = 0;     // monotonic order for deterministic sorting
     std::vector<std::string> parentIds;                        // supports merge commits (2 parents)
     std::unordered_map<std::string, std::string> fileSnapshots; // filename → full file content
 };
@@ -35,18 +37,65 @@ struct DiffLine {
     std::string type; // "added" | "removed" | "unchanged"
 };
 
+struct FileChange {
+    std::string filename;
+    std::string content;
+    bool        deleted = false;
+};
+
+struct WorkspaceFile {
+    std::string path;
+    std::string content;
+    std::string status; // "untracked" | "modified" | "clean"
+};
+
+struct WorkspaceSnapshot {
+    std::vector<WorkspaceFile> files;
+    std::vector<std::string>   folders;
+    std::vector<std::string>   deletedFromHead;
+    std::string                currentBranch;
+    std::string                headCommitId;
+};
+
 // ─────────────────────────────────────────────
 //  MiniGit Engine
 // ─────────────────────────────────────────────
 
 class MiniGit {
 public:
-    MiniGit();
+    explicit MiniGit(const std::string& workspaceRoot = "workspace", bool resetDisk = true);
+
+    // Hydrate entire repository state from external persistence (Supabase)
+    struct PersistedWorkspaceEntry {
+        std::string path;
+        bool        isFolder = false;
+        std::string content;
+    };
+
+    void loadFromState(
+        const std::vector<Commit>& commits,
+        const std::unordered_map<std::string, std::string>& branchMap,
+        const std::string& curBranch,
+        const std::unordered_map<std::string, std::string>& tagMap,
+        const std::vector<ReflogEntry>& reflogEntries,
+        const std::vector<std::string>& undoList,
+        const std::vector<std::string>& redoList,
+        const std::vector<PersistedWorkspaceEntry>& wsEntries);
 
     // ── Mutating Operations ──────────────────
     std::string commit(const std::string& filename,
                        const std::string& content,
                        const std::string& message);
+
+    std::string commitBatch(const std::vector<FileChange>& changes,
+                            const std::string& message);
+
+    // ── Live Workspace (IDE File Explorer) ───
+    WorkspaceSnapshot getWorkspaceState() const;
+    bool saveWorkspaceFile(const std::string& path, const std::string& content);
+    bool createWorkspaceFolder(const std::string& path);
+    bool deleteWorkspaceEntry(const std::string& path, bool isFolder);
+    bool renameWorkspaceEntry(const std::string& oldPath, const std::string& newPath);
 
     bool createBranch(const std::string& branchName);
     bool checkoutBranch(const std::string& branchName);
@@ -69,6 +118,8 @@ public:
     std::unordered_map<std::string, std::string> getBranchHeads() const;
     std::unordered_map<std::string, std::string> getTags() const;
     std::vector<ReflogEntry>  getReflog()        const;
+    const std::vector<std::string>& getUndoStack() const;
+    const std::vector<std::string>& getRedoStack() const;
 
     // LCS-based diff between two commit snapshots for a specific file
     std::vector<DiffLine> getDiff(const std::string& commitA,
@@ -77,6 +128,9 @@ public:
 
     // Returns nullptr if not found
     const Commit* getCommit(const std::string& commitId) const;
+
+    // Normalize & validate relative workspace paths (supports nested folders)
+    static std::string normalizePath(const std::string& path);
 
 private:
     // ── Storage ──────────────────────────────
@@ -87,6 +141,8 @@ private:
     std::unordered_map<std::string, std::string> tags;       // tag → commit ID
     std::vector<std::string>                     undoStack;  // stack of commit IDs
     std::vector<std::string>                     redoStack;
+    std::string                                  workspaceRoot;
+    uint64_t                                     nextSeq = 1;
 
     // ── Internal Helpers ─────────────────────
     std::string generateHash(const std::string& content,
@@ -108,9 +164,18 @@ private:
     // Split text into lines
     std::vector<std::string> splitLines(const std::string& text) const;
 
-    // Write a file to the ./workspace/ directory
+    bool ensureDirRecursive(const std::string& relDir) const;
+    static bool removeDirRecursive(const std::string& fullPath);
+    void scanWorkspaceRecursive(
+        const std::string& relPrefix,
+        std::vector<std::pair<std::string, std::string>>& outFiles,
+        std::vector<std::string>& outFolders) const;
+
+    // Write / delete / sync files in ./workspace/
     void writeWorkspaceFile(const std::string& filename,
                             const std::string& content) const;
+    void deleteWorkspaceFileDisk(const std::string& filename) const;
+    void syncWorkspaceWithHead() const;
 
     void addReflogEntry(const std::string& action,
                         const std::string& commitId);

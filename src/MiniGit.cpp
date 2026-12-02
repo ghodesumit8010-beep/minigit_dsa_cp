@@ -11,18 +11,75 @@
 #include <queue>
 #include <sstream>
 #include <stdexcept>
+#include <cstdio>
 #include <direct.h>   // _mkdir on Windows
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
 
 // ─────────────────────────────────────────────────────────────────────────────
 //  Constructor
 // ─────────────────────────────────────────────────────────────────────────────
 
-MiniGit::MiniGit() : currentBranch("main") {
+MiniGit::MiniGit(const std::string& wsRoot, bool resetDisk)
+    : currentBranch("main"), workspaceRoot(wsRoot) {
     // "main" branch starts with no commits
     branches["main"] = "";
 
-    // Ensure workspace directory exists
+    // Ensure parent "workspace" directory exists if nested (e.g. workspace/<repoId>)
     _mkdir("workspace");
+    if (resetDisk) {
+        removeDirRecursive(workspaceRoot);
+    }
+    _mkdir(workspaceRoot.c_str());
+}
+
+void MiniGit::loadFromState(
+    const std::vector<Commit>& commits,
+    const std::unordered_map<std::string, std::string>& branchMap,
+    const std::string& curBranch,
+    const std::unordered_map<std::string, std::string>& tagMap,
+    const std::vector<ReflogEntry>& reflogEntries,
+    const std::vector<std::string>& undoList,
+    const std::vector<std::string>& redoList,
+    const std::vector<PersistedWorkspaceEntry>& wsEntries) {
+
+    commitMap.clear();
+    nextSeq = 1;
+    for (const auto& c : commits) {
+        commitMap[c.id] = c;
+        if (c.seq >= nextSeq) nextSeq = c.seq + 1;
+    }
+
+    branches = branchMap;
+    if (branches.empty()) branches["main"] = "";
+    currentBranch = curBranch.empty() ? "main" : curBranch;
+    if (!branches.count(currentBranch)) branches[currentBranch] = "";
+
+    tags      = tagMap;
+    reflog    = reflogEntries;
+    undoStack = undoList;
+    redoStack = redoList;
+
+    // Reconstruct disk workspaceRoot from persisted workspace_entries
+    _mkdir("workspace");
+    removeDirRecursive(workspaceRoot);
+    _mkdir(workspaceRoot.c_str());
+
+    for (const auto& entry : wsEntries) {
+        if (entry.isFolder) {
+            createWorkspaceFolder(entry.path);
+        }
+    }
+    for (const auto& entry : wsEntries) {
+        if (!entry.isFolder) {
+            writeWorkspaceFile(entry.path, entry.content);
+        }
+    }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -78,19 +135,165 @@ std::vector<std::string> MiniGit::splitLines(const std::string& text) const {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-//  Workspace File Writer
+//  Workspace Path & Filesystem Helpers
 // ─────────────────────────────────────────────────────────────────────────────
+
+std::string MiniGit::normalizePath(const std::string& rawPath) {
+    std::string p = rawPath;
+    for (char& c : p) {
+        if (c == '\\') c = '/';
+    }
+
+    std::vector<std::string> parts;
+    std::stringstream ss(p);
+    std::string seg;
+    while (std::getline(ss, seg, '/')) {
+        if (seg.empty()) continue;
+        if (seg == "." || seg == "..") return "";
+        for (unsigned char ch : seg) {
+            if (ch < 32 || ch == ':' || ch == '*' || ch == '?' ||
+                ch == '"' || ch == '<' || ch == '>' || ch == '|') {
+                return "";
+            }
+        }
+        parts.push_back(seg);
+    }
+
+    if (parts.empty()) return "";
+
+    std::string out;
+    for (std::size_t i = 0; i < parts.size(); ++i) {
+        if (i > 0) out += '/';
+        out += parts[i];
+    }
+    return out;
+}
+
+bool MiniGit::ensureDirRecursive(const std::string& relDir) const {
+    _mkdir("workspace");
+    _mkdir(workspaceRoot.c_str());
+    if (relDir.empty()) return true;
+
+    std::string cur = workspaceRoot;
+    std::stringstream ss(relDir);
+    std::string seg;
+    while (std::getline(ss, seg, '/')) {
+        if (seg.empty()) continue;
+        cur += "/" + seg;
+        DWORD attr = GetFileAttributesA(cur.c_str());
+        if (attr == INVALID_FILE_ATTRIBUTES) {
+            if (_mkdir(cur.c_str()) != 0) return false;
+        } else if (!(attr & FILE_ATTRIBUTE_DIRECTORY)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool MiniGit::removeDirRecursive(const std::string& fullPath) {
+    DWORD attr = GetFileAttributesA(fullPath.c_str());
+    if (attr == INVALID_FILE_ATTRIBUTES) return false;
+    if (!(attr & FILE_ATTRIBUTE_DIRECTORY)) {
+        return DeleteFileA(fullPath.c_str()) != 0;
+    }
+
+    std::string pattern = fullPath + "/*";
+    WIN32_FIND_DATAA ffd;
+    HANDLE hFind = FindFirstFileA(pattern.c_str(), &ffd);
+    if (hFind != INVALID_HANDLE_VALUE) {
+        do {
+            std::string name = ffd.cFileName;
+            if (name == "." || name == "..") continue;
+            std::string child = fullPath + "/" + name;
+            if (ffd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
+                removeDirRecursive(child);
+            } else {
+                DeleteFileA(child.c_str());
+            }
+        } while (FindNextFileA(hFind, &ffd) != 0);
+        FindClose(hFind);
+    }
+    return RemoveDirectoryA(fullPath.c_str()) != 0;
+}
+
+void MiniGit::scanWorkspaceRecursive(
+    const std::string& relPrefix,
+    std::vector<std::pair<std::string, std::string>>& outFiles,
+    std::vector<std::string>& outFolders) const {
+
+    std::string dirPath = relPrefix.empty() ? workspaceRoot : (workspaceRoot + "/" + relPrefix);
+    std::string pattern = dirPath + "/*";
+
+    WIN32_FIND_DATAA ffd;
+    HANDLE hFind = FindFirstFileA(pattern.c_str(), &ffd);
+    if (hFind == INVALID_HANDLE_VALUE) return;
+
+    std::vector<std::string> subdirs;
+    std::vector<std::string> files;
+    do {
+        std::string name = ffd.cFileName;
+        if (name == "." || name == "..") continue;
+        std::string rel = relPrefix.empty() ? name : (relPrefix + "/" + name);
+        if (ffd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
+            subdirs.push_back(rel);
+        } else {
+            files.push_back(rel);
+        }
+    } while (FindNextFileA(hFind, &ffd) != 0);
+    FindClose(hFind);
+
+    std::sort(subdirs.begin(), subdirs.end());
+    std::sort(files.begin(), files.end());
+
+    for (const auto& d : subdirs) {
+        outFolders.push_back(d);
+        scanWorkspaceRecursive(d, outFiles, outFolders);
+    }
+    for (const auto& f : files) {
+        std::ifstream in(workspaceRoot + "/" + f, std::ios::binary);
+        std::ostringstream buf;
+        if (in.is_open()) buf << in.rdbuf();
+        outFiles.push_back({ f, buf.str() });
+    }
+}
 
 void MiniGit::writeWorkspaceFile(const std::string& filename,
                                   const std::string& content) const {
-    // Sanitise filename — strip any directory traversal
-    std::string safe = filename;
-    for (char& c : safe) {
-        if (c == '/' || c == '\\') c = '_';
+    std::string safe = normalizePath(filename);
+    if (safe.empty()) return;
+
+    auto slashPos = safe.rfind('/');
+    if (slashPos != std::string::npos) {
+        ensureDirRecursive(safe.substr(0, slashPos));
+    } else {
+        _mkdir("workspace");
+        _mkdir(workspaceRoot.c_str());
     }
-    std::ofstream out("workspace/" + safe, std::ios::binary);
+
+    std::ofstream out(workspaceRoot + "/" + safe, std::ios::binary | std::ios::trunc);
     if (out.is_open()) {
-        out << content;
+        out.write(content.data(), static_cast<std::streamsize>(content.size()));
+    }
+}
+
+void MiniGit::deleteWorkspaceFileDisk(const std::string& filename) const {
+    std::string safe = normalizePath(filename);
+    if (safe.empty()) return;
+    DeleteFileA((workspaceRoot + "/" + safe).c_str());
+}
+
+void MiniGit::syncWorkspaceWithHead() const {
+    _mkdir("workspace");
+    removeDirRecursive(workspaceRoot);
+    _mkdir(workspaceRoot.c_str());
+
+    auto it = branches.find(currentBranch);
+    if (it == branches.end() || it->second.empty()) return;
+    auto cit = commitMap.find(it->second);
+    if (cit == commitMap.end()) return;
+
+    for (const auto& kv : cit->second.fileSnapshots) {
+        writeWorkspaceFile(kv.first, kv.second);
     }
 }
 
@@ -109,17 +312,34 @@ void MiniGit::addReflogEntry(const std::string& action,
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-//  COMMIT
+//  COMMIT (single-file + batch)
 // ─────────────────────────────────────────────────────────────────────────────
 
 std::string MiniGit::commit(const std::string& filename,
                              const std::string& content,
                              const std::string& message) {
+    FileChange ch;
+    ch.filename = filename;
+    ch.content  = content;
+    ch.deleted  = content.empty();
+    return commitBatch({ ch }, message);
+}
+
+std::string MiniGit::commitBatch(const std::vector<FileChange>& changes,
+                                  const std::string& message) {
+    if (changes.empty()) return "";
+
+    std::string hashSeed;
+    for (const auto& ch : changes) {
+        hashSeed += ch.filename + ":" + ch.content + (ch.deleted ? "D" : "W") + ";";
+    }
+
     Commit c;
-    c.id        = generateHash(content, message);
+    c.id        = generateHash(hashSeed, message);
     c.message   = message;
     c.timestamp = getCurrentTimestamp();
     c.branch    = currentBranch;
+    c.seq       = nextSeq++;
 
     // Inherit current HEAD's file snapshots (copy-on-write)
     std::string headId = branches[currentBranch];
@@ -128,12 +348,18 @@ std::string MiniGit::commit(const std::string& filename,
         c.parentIds.push_back(headId);
     }
 
-    // Apply this file's change
-    if (content.empty()) {
-        // Treat empty content as deletion
-        c.fileSnapshots.erase(filename);
-    } else {
-        c.fileSnapshots[filename] = content;
+    // Apply all file changes
+    for (const auto& ch : changes) {
+        std::string norm = normalizePath(ch.filename);
+        if (norm.empty()) continue;
+
+        if (ch.deleted) {
+            c.fileSnapshots.erase(norm);
+            deleteWorkspaceFileDisk(norm);
+        } else {
+            c.fileSnapshots[norm] = ch.content;
+            writeWorkspaceFile(norm, ch.content);
+        }
     }
 
     // Persist
@@ -144,11 +370,97 @@ std::string MiniGit::commit(const std::string& filename,
     undoStack.push_back(c.id);
     redoStack.clear();
 
-    // Write to workspace
-    writeWorkspaceFile(filename, content);
-
     addReflogEntry("commit: " + message, c.id);
     return c.id;
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+//  LIVE WORKSPACE (IDE File & Folder Operations)
+// ─────────────────────────────────────────────────────────────────────────────
+
+WorkspaceSnapshot MiniGit::getWorkspaceState() const {
+    WorkspaceSnapshot snap;
+    snap.currentBranch = currentBranch;
+    auto bit = branches.find(currentBranch);
+    snap.headCommitId = (bit != branches.end()) ? bit->second : "";
+
+    const std::unordered_map<std::string, std::string>* headFiles = nullptr;
+    if (!snap.headCommitId.empty() && commitMap.count(snap.headCommitId)) {
+        headFiles = &commitMap.at(snap.headCommitId).fileSnapshots;
+    }
+
+    std::vector<std::pair<std::string, std::string>> diskFiles;
+    scanWorkspaceRecursive("", diskFiles, snap.folders);
+
+    std::unordered_set<std::string> seenOnDisk;
+    for (const auto& df : diskFiles) {
+        seenOnDisk.insert(df.first);
+        WorkspaceFile wf;
+        wf.path    = df.first;
+        wf.content = df.second;
+        if (!headFiles || !headFiles->count(df.first)) {
+            wf.status = "untracked";
+        } else if (headFiles->at(df.first) != df.second) {
+            wf.status = "modified";
+        } else {
+            wf.status = "clean";
+        }
+        snap.files.push_back(std::move(wf));
+    }
+
+    if (headFiles) {
+        for (const auto& kv : *headFiles) {
+            if (!seenOnDisk.count(kv.first)) {
+                snap.deletedFromHead.push_back(kv.first);
+            }
+        }
+        std::sort(snap.deletedFromHead.begin(), snap.deletedFromHead.end());
+    }
+
+    return snap;
+}
+
+bool MiniGit::saveWorkspaceFile(const std::string& path,
+                                const std::string& content) {
+    std::string norm = normalizePath(path);
+    if (norm.empty()) return false;
+    writeWorkspaceFile(norm, content);
+    return true;
+}
+
+bool MiniGit::createWorkspaceFolder(const std::string& path) {
+    std::string norm = normalizePath(path);
+    if (norm.empty()) return false;
+    return ensureDirRecursive(norm);
+}
+
+bool MiniGit::deleteWorkspaceEntry(const std::string& path, bool isFolder) {
+    std::string norm = normalizePath(path);
+    if (norm.empty()) return false;
+    std::string full = workspaceRoot + "/" + norm;
+    if (isFolder) {
+        return removeDirRecursive(full);
+    }
+    return DeleteFileA(full.c_str()) != 0;
+}
+
+bool MiniGit::renameWorkspaceEntry(const std::string& oldPath,
+                                   const std::string& newPath) {
+    std::string normOld = normalizePath(oldPath);
+    std::string normNew = normalizePath(newPath);
+    if (normOld.empty() || normNew.empty() || normOld == normNew) return false;
+
+    std::string src = workspaceRoot + "/" + normOld;
+    std::string dst = workspaceRoot + "/" + normNew;
+
+    if (GetFileAttributesA(src.c_str()) == INVALID_FILE_ATTRIBUTES) return false;
+
+    auto slashPos = normNew.rfind('/');
+    if (slashPos != std::string::npos) {
+        if (!ensureDirRecursive(normNew.substr(0, slashPos))) return false;
+    }
+
+    return MoveFileExA(src.c_str(), dst.c_str(), MOVEFILE_REPLACE_EXISTING) != 0;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -169,15 +481,13 @@ bool MiniGit::createBranch(const std::string& branchName) {
 bool MiniGit::checkoutBranch(const std::string& branchName) {
     if (!branches.count(branchName)) return false;
 
+    std::string oldHead = branches[currentBranch];
+    std::string newHead = branches[branchName];
     currentBranch = branchName;
 
-    // Restore workspace from that branch's HEAD snapshot
-    std::string headId = branches[branchName];
-    if (!headId.empty() && commitMap.count(headId)) {
-        const auto& snap = commitMap[headId].fileSnapshots;
-        for (const auto& kv : snap) {
-            writeWorkspaceFile(kv.first, kv.second);
-        }
+    // Preserve uncommitted workspace files when switching to a branch on the same HEAD (e.g. newly created branch)
+    if (oldHead != newHead) {
+        syncWorkspaceWithHead();
     }
 
     addReflogEntry("checkout: " + branchName, branches[branchName]);
@@ -298,6 +608,7 @@ std::string MiniGit::mergeBranch(const std::string& sourceBranch) {
                             + "' into " + currentBranch;
     mergeCommit.timestamp = getCurrentTimestamp();
     mergeCommit.branch    = currentBranch;
+    mergeCommit.seq       = nextSeq++;
     mergeCommit.parentIds = { ourHead, theirHead };
 
     // Inherit our HEAD snapshot first
@@ -332,9 +643,7 @@ std::string MiniGit::mergeBranch(const std::string& sourceBranch) {
     redoStack.clear();
 
     // Write merged workspace
-    for (const auto& kv : mergeCommit.fileSnapshots) {
-        writeWorkspaceFile(kv.first, kv.second);
-    }
+    syncWorkspaceWithHead();
 
     addReflogEntry("merge: " + sourceBranch + " → " + currentBranch,
                    mergeCommit.id);
@@ -383,11 +692,7 @@ bool MiniGit::undoAction() {
     branches[currentBranch] = prev;
 
     // Restore workspace from the previous snapshot
-    if (!prev.empty() && commitMap.count(prev)) {
-        for (const auto& kv : commitMap.at(prev).fileSnapshots) {
-            writeWorkspaceFile(kv.first, kv.second);
-        }
-    }
+    syncWorkspaceWithHead();
 
     // Embed message so reflog stays readable even after commit becomes unreachable
     addReflogEntry("undo: reverted \"" + undoneMsg + "\"", prev);
@@ -408,11 +713,7 @@ bool MiniGit::redoAction() {
 
     branches[currentBranch] = next;
 
-    if (!next.empty() && commitMap.count(next)) {
-        for (const auto& kv : commitMap.at(next).fileSnapshots) {
-            writeWorkspaceFile(kv.first, kv.second);
-        }
-    }
+    syncWorkspaceWithHead();
 
     addReflogEntry("redo: restored \"" + redoneMsg + "\"", next);
     return true;
@@ -467,6 +768,7 @@ std::vector<Commit> MiniGit::getAllCommits() const {
 
     // Sort chronologically (oldest first) for stable graph layout
     std::sort(result.begin(), result.end(), [](const Commit& a, const Commit& b) {
+        if (a.seq != b.seq) return a.seq < b.seq;
         return a.timestamp < b.timestamp;
     });
     return result;
@@ -490,6 +792,10 @@ std::unordered_map<std::string, std::string> MiniGit::getTags() const {
 }
 
 std::vector<ReflogEntry> MiniGit::getReflog() const { return reflog; }
+
+const std::vector<std::string>& MiniGit::getUndoStack() const { return undoStack; }
+
+const std::vector<std::string>& MiniGit::getRedoStack() const { return redoStack; }
 
 const Commit* MiniGit::getCommit(const std::string& commitId) const {
     auto it = commitMap.find(commitId);

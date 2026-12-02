@@ -12,6 +12,11 @@
 # ── Runtime-generated files ───────────────────────────────────────────────────
 workspace/
 
+# ── Environment / Secrets ─────────────────────────────────────────────────────
+.env
+*.env
+!.env.example
+
 # ── Node / Frontend ───────────────────────────────────────────────────────────
 minigit-frontend/node_modules/
 minigit-frontend/dist/
